@@ -132,8 +132,19 @@ fn normalize_cfg(mut c: BridgeConfig) -> Result<BridgeConfig, String> {
     if c.mode.is_empty() {
         c.mode = "quick".to_string();
     }
-    if c.mode != "quick" && c.mode != "named" {
-        return Err(format!("mode de tunnel inconnu : « {} » (quick ou named)", c.mode));
+    if !matches!(c.mode.as_str(), "quick" | "named" | "ngrok") {
+        return Err(format!("mode de tunnel inconnu : « {} » (quick, named ou ngrok)", c.mode));
+    }
+    if c.mode == "ngrok" {
+        let url = c.public_url.as_deref().unwrap_or_default().trim();
+        let parsed = reqwest::Url::parse(url).map_err(|_| "mode ngrok : indique l’URL HTTPS de ton domaine ngrok")?;
+        if parsed.scheme() != "https" || parsed.host_str().is_none() || parsed.path() != "/"
+            || !parsed.username().is_empty() || parsed.password().is_some()
+            || parsed.query().is_some() || parsed.fragment().is_some() || parsed.port().is_some()
+        {
+            return Err("mode ngrok : indique une URL HTTPS sans chemin, identifiants, port ni paramètres".into());
+        }
+        c.public_url = Some(parsed.as_str().trim_end_matches('/').to_string());
     }
     c.label_prefix = safe(c.label_prefix.trim().trim_matches('-'));
     if c.label_prefix.trim_matches('_').is_empty() {
@@ -1165,6 +1176,23 @@ fn drain_stderr(mut child: Child) -> Child {
 }
 
 async fn start_tunnel(app: &AppHandle, cfg: &BridgeConfig, port: u16) -> Result<(Child, String), String> {
+    if cfg.mode == "ngrok" {
+        let url = cfg.public_url.clone().ok_or("Domaine ngrok manquant")?;
+        let target = format!("http://127.0.0.1:{port}");
+        let mut cmd = Command::new("ngrok");
+        cmd.args(["http", &target, "--url", &url, "--inspect=false"]);
+        configure_cmd(&mut cmd);
+        let mut child = drain_stderr(cmd.spawn().map_err(|e| {
+            format!("Impossible de lancer ngrok : {e}. Vérifie que l’agent est installé dans le PATH.")
+        })?);
+        if !wait_reachable(&url, false).await {
+            return Err("Le tunnel ngrok ne répond pas. Vérifie la configuration du compte et le domaine HTTPS.".into());
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!("L’agent ngrok s’est arrêté ({status})."));
+        }
+        return Ok((child, url));
+    }
     let named = cfg.mode == "named";
     let public = if named {
         let u = cfg
@@ -1489,7 +1517,7 @@ async fn register(
 
     let mut body = json!({
         "server_label": label,
-        "server_description": format!("FS Code — serveur MCP {server} exposé via tunnel Cloudflare"),
+        "server_description": format!("FS Code — serveur MCP {server} (pont authentifié)"),
         "server_url": url,
         "auth_type": "manual",
         "authorization": token,
@@ -1693,10 +1721,12 @@ async fn run_start(
         s.warnings = warnings.clone();
     });
 
-    b.step("tunnel cloudflared");
+    b.step(if cfg.mode == "ngrok" { "tunnel ngrok" } else { "tunnel cloudflared" });
     let (child, url) = start_tunnel(app, cfg, port).await?;
-    if let Some(path) = write_pid(&config_dir(app)?, &child, &cfg.mode, &url) {
-        live.pid_file = path;
+    if cfg.mode != "ngrok" {
+        if let Some(path) = write_pid(&config_dir(app)?, &child, &cfg.mode, &url) {
+            live.pid_file = path;
+        }
     }
     live.tunnel = Some(child);
     live.public_url = url.clone();
@@ -1704,7 +1734,7 @@ async fn run_start(
 
     b.step("attente du tunnel");
     let any = cfg.mode == "named";
-    if !wait_reachable(&url, any).await {
+    if cfg.mode != "ngrok" && !wait_reachable(&url, any).await {
         warnings.push(format!(
             "tunnel pas joignable depuis ce PC après {} s (DNS/réseau ?) : enregistré quand même",
             REACH_WAIT.as_secs()
@@ -1887,7 +1917,7 @@ fn watch_tunnel(app: AppHandle, pid: Option<u32>) {
   }
      };
      if let Some(st) = dead {
-         let msg = format!("cloudflared s'est arrêté ({st}) : entrées retirées, relancez « Démarrer »");
+         let msg = format!("Le tunnel s'est arrêté ({st}) : entrées retirées, relancez « Démarrer »");
   let _ = stop(&app, false).await;
   state.bridge.note(msg.clone());
   state.bridge.set(|s| {
@@ -1998,8 +2028,8 @@ pub fn mcp_summary(app: &AppHandle) -> Vec<(String, usize)> {
     }
     s.entries
         .into_iter()
-        .filter(|e| e.error.is_none())
-        .map(|e| (e.server, e.tools))
+        .filter(|e| e.error.is_none() && e.server_id.is_some())
+        .map(|e| (e.label, e.tools))
         .collect()
 }
 

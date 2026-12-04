@@ -88,7 +88,7 @@ Ne dis jamais que tu n'as pas accès à un serveur MCP listé ci-dessus sans avo
 deux fois. Si un outil demande un identifiant (ex. id, project_id), appelle d'abord l'outil de liste (list_*) \
 et réutilise l'identifiant. Après une modification, relis le résultat avant d'affirmer qu'elle est faite, \
 sinon dis qu'elle n'est pas vérifiée. Un refus ou un délai d'autorisation n'est pas une panne. \
-Si la liste est incomplète, appelle mcp_list_tools avant de conclure.\n\n";
+Utilise les outils MCP natifs effectivement fournis par France Student pour ce tour. `mcp_list_tools` est un événement d’inventaire et non un outil à appeler. Si les outils ne sont pas fournis, signale-le sans inventer d’accès.\n\n";
 
 /// Texte fixe de l'application, modifiable uniquement dans le code source.
 /// Il est publié dans customInstructions, pas dans un véritable rôle système de l'API.

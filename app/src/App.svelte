@@ -722,12 +722,12 @@
       /* facultatif */
     }
   }
-  async function loadSkills(m, w) {
+  async function loadSkills(m, w, hasKey = settings?.hasKey) {
     const n = ++skillSeq;
     try {
       const [local, account] = await Promise.all([
         api.listSkills(m === 'code' ? w : null).catch(() => []),
-        api.accountSkills().catch(() => [])
+        hasKey ? api.accountSkills().catch(() => []) : []
       ]);
       const accountItems = Array.isArray(account)
         ? account
@@ -747,7 +747,8 @@
   $effect(() => {
     const m = mode;
     const w = curWorkdir;
-    untrack(() => loadSkills(m, w));
+    const hasKey = settings?.hasKey;
+    untrack(() => loadSkills(m, w, hasKey));
   });
   function normalizeSavedItem(m) {
     const chatId = m?.chatId ?? m?.chat_id ?? m?.chat?.id ?? null;
@@ -1333,7 +1334,7 @@
     const visible = () => s.uid === viewUid;
     const onEvent = (ev) => {
           const follow = visible() && nearBottom();
-   if (['delta', 'reasoning', 'tool_call', 'tool_result'].includes(ev.type) && ['queued', 'resumed', 'tools'].includes(s.banner?.kind)) {
+   if (['delta', 'reasoning', 'tool_call', 'tool_result'].includes(ev.type) && ['queued', 'provider_queue', 'resumed', 'tools'].includes(s.banner?.kind)) {
      s.banner = null;
    }
    switch (ev.type) {
@@ -1410,6 +1411,20 @@ assistant().text += ev.text;
        curA = null;
        s.banner = { kind: 'queued', text: 'En file d’attente : une autre génération est en cours, celle-ci démarre dès qu’un créneau se libère.' };
        break;
+      case 'response_queued': {
+        const details = [];
+        if (Number.isInteger(ev.queued_seconds) && ev.queued_seconds >= 0) {
+          details.push(`En attente depuis ${ev.queued_seconds} s.`);
+        }
+        if (Number.isInteger(ev.retry_after_seconds) && ev.retry_after_seconds >= 0) {
+          details.push(`Prochaine tentative estimée dans ${ev.retry_after_seconds} s.`);
+        }
+        const message = ev.reason === 'rate_limited'
+          ? 'Forte demande sur ce modèle : ta réponse est en file d’attente.'
+          : ev.message?.trim() || 'Ta réponse est en file d’attente.';
+        s.banner = { kind: 'provider_queue', text: [message, ...details].join(' ') };
+        break;
+      }
       case 'usage':
        if (ev.used_tokens != null) {
          s.ctx = {

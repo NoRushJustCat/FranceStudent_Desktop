@@ -121,6 +121,11 @@ impl EventSink for TauriSink<'_> {
             AgentEvent::Reasoning { text } => {
                 let _ = self.channel.send(UiEvent::Reasoning { text });
             }
+            AgentEvent::ResponseQueued { reason, retry_after_seconds, queued_seconds, message } => {
+                let _ = self.channel.send(UiEvent::ResponseQueued {
+                    reason, retry_after_seconds, queued_seconds, message,
+                });
+            }
             AgentEvent::ToolCall {
                 call_id,
                 name,
@@ -311,6 +316,11 @@ impl ChatBackend for ApiBackend {
             }
             ChatEvent::ReasoningDelta(text) => {
                 sink.emit(AgentEvent::Reasoning { text });
+            }
+            ChatEvent::ResponseQueued { reason, retry_after_seconds, queued_seconds, message } => {
+                sink.emit(AgentEvent::ResponseQueued {
+                    reason, retry_after_seconds, queued_seconds, message,
+                });
             }
             ChatEvent::Completed { chat_id, message } => {
                 acc.chat_id = Some(chat_id);

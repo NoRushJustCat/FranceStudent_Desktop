@@ -991,6 +991,12 @@ enum UiEvent {
     Reasoning {
         text: String,
     },
+    ResponseQueued {
+        reason: Option<String>,
+        retry_after_seconds: Option<i32>,
+        queued_seconds: Option<i32>,
+        message: Option<String>,
+    },
     /// Le modèle demande un outil. Si `needs_confirm`, le front doit
     /// répondre via `resolve_tool`. `origin` : `local` (fichiers/commande) ou `mcp`
     /// (serveur MCP local, via `mcp call …`).

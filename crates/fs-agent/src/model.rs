@@ -198,6 +198,12 @@ pub enum AgentEvent {
     Title { chat_id: String, title: String },
     Delta { text: String },
     Reasoning { text: String },
+    ResponseQueued {
+        reason: Option<String>,
+        retry_after_seconds: Option<i32>,
+        queued_seconds: Option<i32>,
+        message: Option<String>,
+    },
     ToolCall {
         call_id: String,
         name: String,

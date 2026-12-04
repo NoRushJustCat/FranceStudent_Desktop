@@ -344,7 +344,7 @@
           <dd><code>{s.port}</code></dd>
         {/if}
         <dt>Mode</dt>
-        <dd>{s.mode === 'named' ? 'nommé (domaine Cloudflare)' : 'rapide (trycloudflare.com)'}</dd>
+        <dd>{s.mode === 'ngrok' ? 'ngrok (domaine HTTPS)' : s.mode === 'named' ? 'nommé (domaine Cloudflare)' : 'rapide (trycloudflare.com)'}</dd>
         <dt>Serveurs</dt>
         <dd>{s.servers.length ? s.servers.join(', ') : '—'}</dd>
         <dt>Outils</dt>
@@ -374,7 +374,16 @@
         <select bind:value={modeDraft} onchange={() => (modeTouched = true)} disabled={active}>
           <option value="quick">Rapide (trycloudflare.com)</option>
           <option value="named">Nommé (domaine Cloudflare)</option>
+          <option value="ngrok">ngrok (domaine HTTPS)</option>
         </select>
+        {#if modeDraft === 'ngrok'}
+          <label>
+            Domaine ngrok
+            <input type="url" placeholder="https://ton-domaine.ngrok.app" bind:value={publicDraft}
+              oninput={() => (modeTouched = true)} disabled={active} />
+          </label>
+          <p class="muted">Installe l’agent ngrok dans le PATH et configure-le avec ton compte ngrok avant de démarrer le pont.</p>
+        {/if}
         {#if modeDraft === 'named'}
           <input
             type="url"
@@ -406,7 +415,7 @@
           <button
             class="btn"
             type="button"
-            disabled={active || (modeDraft === 'named' && !publicDraft.trim())}
+            disabled={active || (modeDraft !== 'quick' && !publicDraft.trim())}
             onclick={saveMode}
           >
             Appliquer le mode

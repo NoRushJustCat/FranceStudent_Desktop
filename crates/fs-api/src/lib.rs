@@ -121,6 +121,12 @@ pub enum ChatEvent {
     },
     Delta(String),
     ReasoningDelta(String),
+    ResponseQueued {
+        reason: Option<String>,
+        retry_after_seconds: Option<i32>,
+        queued_seconds: Option<i32>,
+        message: Option<String>,
+    },
     Completed {
         chat_id: String,
         message: CompletedMessage,
@@ -304,6 +310,12 @@ fn parse_event(ty: &str, v: &Value) -> ChatEvent {
         },
         "response.output_text.delta" => ChatEvent::Delta(text(&v["delta"])),
         "response.reasoning_summary_text.delta" => ChatEvent::ReasoningDelta(text(&v["delta"])),
+        "response.queued" => ChatEvent::ResponseQueued {
+            reason: v["reason"].as_str().map(str::to_owned),
+            retry_after_seconds: v["retry_after_seconds"].as_i64().and_then(|n| i32::try_from(n).ok()),
+            queued_seconds: v["queued_seconds"].as_i64().and_then(|n| i32::try_from(n).ok()),
+            message: v["message"].as_str().map(str::to_owned),
+        },
         "completed" => {
             let m = &v["message"];
             ChatEvent::Completed {
@@ -977,6 +989,21 @@ impl Client {
 #[cfg(test)]
 mod web_search_tests {
     use super::*;
+
+    #[test]
+    fn parses_provider_queue_with_optional_fields() {
+        let event = parse_event("response.queued", &serde_json::json!({
+            "reason": "rate_limited", "retry_after_seconds": 20,
+            "queued_seconds": 0, "message": "Queued"
+        }));
+        assert!(matches!(event, ChatEvent::ResponseQueued {
+            reason: Some(reason), retry_after_seconds: Some(20), queued_seconds: Some(0),
+            message: Some(message),
+        } if reason == "rate_limited" && message == "Queued"));
+        assert!(matches!(parse_event("response.queued", &serde_json::json!({})),
+            ChatEvent::ResponseQueued { reason: None, retry_after_seconds: None, queued_seconds: None, message: None }
+        ));
+    }
 
     #[test]
     fn web_search_notice_shows_query_and_sources() {
