@@ -27,6 +27,7 @@ fn roots(config: &Path, workdir: Option<&Path>) -> Vec<(&'static str, PathBuf)> 
     if let Some(w) = workdir {
         v.push(("projet", w.join(".fscode").join("skills")));
         v.push(("projet", w.join(".claude").join("skills")));
+        v.push(("projet", w.join(".agents").join("skills")));
     }
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
     if let Some(h) = home {
