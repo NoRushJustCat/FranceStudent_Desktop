@@ -279,15 +279,12 @@ impl AgentLoop {
                 return self.finish_cancelled(state, sink).await;
             }
 
-            if state.step >= self.policy.max_steps {
+            if let Some(max_steps) = self.policy.max_steps.filter(|&max| state.step >= max) {
                 return self
                     .fail(
                         state,
                         "MAX_STEPS",
-                        format!(
-                            "Arrêt après {} appels d'outils sur un seul message.",
-                            self.policy.max_steps
-                        ),
+                        format!("Arrêt après {max_steps} tours d'outils sur un seul message."),
                         false,
                         sink,
                     )

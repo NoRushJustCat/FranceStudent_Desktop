@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent;
+mod mcp_memory;
 mod bridge;
 mod changelog;
 mod ext;
@@ -47,6 +48,7 @@ struct AppState {
     /// Générations en cours : drapeau d'annulation par identifiant de génération.
     runs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     mcp: mcp::Hub,
+    mcp_memory: Mutex<mcp_memory::Memory>,
     /// Serveurs MCP actuellement connectés.
     mcp_up: Mutex<HashSet<String>>,
     /// Outils MCP « toujours autoriser » pour cette session (jamais enregistré sur disque).
@@ -70,6 +72,7 @@ impl Default for AppState {
             pending: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             mcp: mcp::Hub::default(),
+            mcp_memory: Mutex::default(),
             mcp_up: Mutex::new(HashSet::new()),
             trusted: Mutex::new(HashSet::new()),
             terms: term::Terms::default(),
@@ -301,6 +304,9 @@ fn store_api_token(state: State<'_, AppState>, token: String) -> Result<(), Stri
     }
     fs_store::set_key(key)?;
     *state.client.lock().map_err(|_| "état interne verrouillé".to_string())? = None;
+    if let Ok(mut memory) = state.mcp_memory.lock() {
+        *memory = mcp_memory::Memory::default();
+    }
     if let Ok(mut active) = ACTIVE_CLIENT_KEY.get_or_init(|| Mutex::new(None)).lock() {
         *active = None;
     }
@@ -333,6 +339,9 @@ async fn login_password(
     // La session prime sur un éventuel ancien jeton collé à la main.
     fs_store::clear_key();
     *state.client.lock().map_err(|_| "état interne verrouillé".to_string())? = None;
+    if let Ok(mut memory) = state.mcp_memory.lock() {
+        *memory = mcp_memory::Memory::default();
+    }
     if let Ok(mut active) = ACTIVE_CLIENT_KEY.get_or_init(|| Mutex::new(None)).lock() {
  *active = None;
     }
@@ -353,6 +362,9 @@ async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String
     fs_store::clear_key();
     login::clear_session(&config_dir(&app)?)?;
     *state.client.lock().map_err(|_| "état interne verrouillé".to_string())? = None;
+    if let Ok(mut memory) = state.mcp_memory.lock() {
+        *memory = mcp_memory::Memory::default();
+    }
     if let Ok(mut active) = ACTIVE_CLIENT_KEY.get_or_init(|| Mutex::new(None)).lock() {
         *active = None;
     }
@@ -546,7 +558,11 @@ async fn delete_chat(
     chat_id: String,
 ) -> Result<(), String> {
     let c = client(&app, &state).await?;
-    c.delete_chat(&chat_id).await.map_err(|e| e.to_string())
+    c.delete_chat(&chat_id).await.map_err(|e| e.to_string())?;
+    if let Ok(mut memory) = state.mcp_memory.lock() {
+        memory.forget(&chat_id);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -881,7 +897,7 @@ struct McpStatus {
 #[tauri::command]
 async fn mcp_status(app: AppHandle, state: State<'_, AppState>) -> Result<McpStatus, String> {
     let dir = config_dir(&app)?;
-    let cfg = mcp::Hub::load_all_servers(&dir, None);
+    let cfg = mcp::load_config(&dir)?;
     let up: HashSet<String> = state.mcp_up.lock().map(|g| g.clone()).unwrap_or_default();
     let trusted: HashSet<String> = state.trusted.lock().map(|g| g.clone()).unwrap_or_default();
     let exposed = state.mcp.exposed().await;

@@ -424,6 +424,9 @@ impl HttpLink {
             };
 
             if let Some(res) = res_opt {
+                if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+                    return Err("MCP_AUTH_REQUIRED".into());
+                }
                 if let Some(s) = res
                     .headers()
                     .get("mcp-session-id")
@@ -520,6 +523,9 @@ impl HttpLink {
             self.session = Some(s.to_string());
         }
         let status = res.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err("MCP_AUTH_REQUIRED".into());
+        }
         if !status.is_success() {
             let body = res.text().await.unwrap_or_default();
             let body: String = body.chars().take(200).collect();

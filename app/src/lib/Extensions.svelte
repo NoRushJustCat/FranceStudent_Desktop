@@ -369,7 +369,11 @@
       const n = await mcpConnect(name);
       flash(true, `« ${name} » connecté : ${n} outil(s).`);
     } catch (e) {
-      flash(false, err(e));
+      if (err(e) === 'MCP_AUTH_REQUIRED') {
+        msg = { ok: false, text: `« ${name} » demande une authentification.`, authServer: name };
+      } else {
+        flash(false, err(e));
+      }
     }
     busy[name] = false;
     await loadMcp();
@@ -581,6 +585,11 @@
 
   {#if msg}
     <div class="msg" class:bad={!msg.ok} role="status">{msg.text}</div>
+    {#if msg.authServer}
+      <button type="button" onclick={() => editServer({ name: msg.authServer })}>
+        Configurer l’authentification de {msg.authServer}
+      </button>
+    {/if}
   {/if}
 
   <div class="body">

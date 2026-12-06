@@ -137,6 +137,8 @@ pub enum ChatEvent {
     },
     /// Résumé lisible d'un événement MCP (liste d'outils, appel d'outil).
     Mcp(String),
+    /// Appel MCP officiel terminé, accompagné de sa notice d'affichage.
+    McpCall { notice: String, item: Value },
     /// Notice d'information (recherche web, statut intermédiaire).
     Notice(String),
     Other(String),
@@ -340,7 +342,11 @@ fn parse_event(ty: &str, v: &Value) -> ChatEvent {
             if let Some(s) = parse_web_search(other, v) {
                 ChatEvent::Notice(s)
             } else if let Some(s) = mcp_summary(other, v) {
-                ChatEvent::Mcp(s)
+                if other == "response.output_item.done" && v["item"]["type"] == "mcp_call" {
+                    ChatEvent::McpCall { notice: s, item: v["item"].clone() }
+                } else {
+                    ChatEvent::Mcp(s)
+                }
             } else {
                 ChatEvent::Other(other.to_string())
             }

@@ -300,6 +300,10 @@ impl ChatBackend for ApiBackend {
             .await
             .map_err(BackendError::Other)?;
 
+        let chat_hint = match input {
+            TurnInput::Start { chat_id, .. } => chat_id.clone(),
+            TurnInput::Results { chat_id, .. } | TurnInput::Resume { chat_id, .. } => Some(chat_id.clone()),
+        };
         let mut acc = TurnAccumulator::default();
         let mut seen: HashSet<String> = HashSet::new();
         let mut handler = |event: ChatEvent| match event {
@@ -344,6 +348,15 @@ impl ChatBackend for ApiBackend {
             ChatEvent::Cancelled { .. } => {
                 acc.terminal = Some(Terminal::Cancelled);
             }
+            ChatEvent::McpCall { notice, item } => {
+                sink.emit(AgentEvent::Notice { text: notice });
+                let warning = acc.chat_id.as_deref().or(chat_hint.as_deref()).and_then(|chat| {
+                    state.mcp_memory.lock().ok()?.record(chat, &item)
+                });
+                if let Some(text) = warning {
+                    sink.emit(AgentEvent::Notice { text });
+                }
+            }
             ChatEvent::Mcp(text) | ChatEvent::Notice(text) => {
                 sink.emit(AgentEvent::Notice { text });
             }
@@ -353,13 +366,6 @@ impl ChatBackend for ApiBackend {
                         text: format!("France Student a émis un événement « {ty} »."),
                     });
                 }
-            }
-        };
-
-        let chat_hint = match input {
-            TurnInput::Start { chat_id, .. } => chat_id.clone(),
-            TurnInput::Results { chat_id, .. } | TurnInput::Resume { chat_id, .. } => {
-                Some(chat_id.clone())
             }
         };
 
@@ -373,11 +379,15 @@ impl ChatBackend for ApiBackend {
                     options,
                 } => {
                     let tools: Vec<Value> = tools.iter().map(|name| json!(name)).collect();
+                    let content = state.mcp_memory.lock().map_or_else(
+                        |_| content.to_string(),
+                        |memory| memory.prompt(chat_id.as_deref(), content),
+                    );
                     match chat_id {
                         Some(id) => {
                             c.send_message_with_options_id(
                                 id,
-                                content,
+                                &content,
                                 Some(*agent_id),
                                 &tools,
                                 &[],
@@ -389,7 +399,7 @@ impl ChatBackend for ApiBackend {
                         None => {
                             c.stream_chat_with_options_id(
                                 *agent_id,
-                                content,
+                                &content,
                                 &tools,
                                 options,
                                 &mut handler,

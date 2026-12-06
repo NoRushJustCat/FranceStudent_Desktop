@@ -263,7 +263,8 @@
  text = String(text ?? '');
         const msgId = m?.id ? String(m.id) : null;
         if (isUser) {
-   if (text.trim()) out.push({ kind: 'user', id: msgId, text });
+   text = text.replace(/^<<<FSCODE:MCP:v1>>>\r?\n[\s\S]*?\r?\n<<<FSCODE:MCP:END:v1>>>\r?\n/, '');
+    if (text.trim()) out.push({ kind: 'user', id: msgId, text });
           continue;
         }
  if (text.trim()) out.push({ kind: 'assistant', id: msgId, text, reasoning: '' });
